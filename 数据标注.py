@@ -11,6 +11,13 @@ from matplotlib.widgets import RectangleSelector
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
+# ================= Processing Parameters =================
+CSI_SAMPLE_RATE = 1000   # Intel CSI 典型包率 (Hz)
+HIGHPASS_CUTOFF = 0.5    # 高通截止频率 (Hz)，去除静态分量
+STFT_NPERSEG = 100
+STFT_NOVERLAP = 50
+STFT_FREQ_BINS = 25      # 保留前 25 个频段（与 transform.py 一致）
+
 # ================= 1. CSI Data Parsing Utilities =================
 class Bfee:
     @staticmethod
@@ -32,6 +39,50 @@ def apply_filtering(data, window_size=3):
     for i in range(data.shape[1]):
         filtered[:, i] = signal.medfilt(data[:, i], kernel_size=window_size)
     return filtered
+
+def apply_highpass_filter(data, fs=CSI_SAMPLE_RATE, cutoff=HIGHPASS_CUTOFF, order=4):
+    """Butterworth 高通滤波，逐子载波去除低频漂移。"""
+    nyq = 0.5 * fs
+    wn = cutoff / nyq
+    if wn >= 1.0 or len(data) < 3 * order:
+        return data.astype(float)
+    b, a = signal.butter(order, wn, btype='high', analog=False)
+    filtered = np.zeros_like(data, dtype=float)
+    for i in range(data.shape[1]):
+        filtered[:, i] = signal.filtfilt(b, a, data[:, i].astype(float))
+    return filtered
+
+def compute_stft_spectrogram(signal_1d, fs=CSI_SAMPLE_RATE,
+                             nperseg=STFT_NPERSEG, noverlap=STFT_NOVERLAP,
+                             n_freq_bins=STFT_FREQ_BINS):
+    """对一维信号做 STFT，返回幅度谱 (freq_bins, time_bins)。"""
+    n = len(signal_1d)
+    nperseg = min(nperseg, n)
+    if nperseg < 4:
+        return None
+    noverlap = min(noverlap, nperseg - 1)
+    _, _, Zxx = signal.stft(signal_1d.astype(float), fs=fs,
+                            nperseg=nperseg, noverlap=noverlap)
+    return np.abs(Zxx[:n_freq_bins, :])
+
+def compute_stft_waveform(signal_1d, fs=CSI_SAMPLE_RATE,
+                          nperseg=STFT_NPERSEG, noverlap=STFT_NOVERLAP,
+                          n_freq_bins=STFT_FREQ_BINS):
+    """将 STFT 前 n 频段幅度均值插值到包序号，得到一维波形。"""
+    spec = compute_stft_spectrogram(signal_1d, fs, nperseg, noverlap, n_freq_bins)
+    if spec is None:
+        return None
+    energy = np.mean(spec, axis=0)
+    n_packets = len(signal_1d)
+    x_in = np.linspace(0, n_packets - 1, len(energy))
+    return np.interp(np.arange(n_packets), x_in, energy)
+
+def extract_stft_features(chunk_2d):
+    """对片段 (packets, subcarriers) 做 PCA + STFT，得到时频特征。"""
+    if len(chunk_2d) < 10:
+        return None
+    pc1 = PCA(n_components=1).fit_transform(chunk_2d).flatten()
+    return compute_stft_spectrogram(pc1)
 
 # ================= 2. UI Application =================
 class CSILabeler:
@@ -87,8 +138,8 @@ class CSILabeler:
         top_ctrl.pack(fill=tk.X)
         
         ttk.Label(top_ctrl, text="可视化模式:").pack(side=tk.LEFT, padx=5)
-        for m in ["Raw", "PCA"]:
-            ttk.Radiobutton(top_ctrl, text=m, variable=self.view_mode, value=m, command=self.refresh_plot).pack(side=tk.LEFT, padx=5)
+        for m, label in [("Raw", "原始"), ("Highpass", "高通"), ("PCA", "PCA"), ("STFT", "STFT")]:
+            ttk.Radiobutton(top_ctrl, text=label, variable=self.view_mode, value=m, command=self.refresh_plot).pack(side=tk.LEFT, padx=5)
         
         ttk.Separator(top_ctrl, orient='vertical').pack(side=tk.LEFT, fill=tk.Y, padx=10)
         
@@ -151,16 +202,21 @@ class CSILabeler:
                     
                 raw_amp = get_scaled_csi_amplitude(csidata)
                 filtered_amp = apply_filtering(raw_amp)
+                hp_amp = apply_highpass_filter(filtered_amp)
                 
-                # Pre-calculate PCA for faster rendering
                 pca = PCA(n_components=1)
-                pca_result = pca.fit_transform(filtered_amp).flatten()
+                pca_result = pca.fit_transform(hp_amp).flatten()
+                stft_spec = compute_stft_spectrogram(pca_result)
+                stft_wave = compute_stft_waveform(pca_result)
                 
                 self.files.append({
                     'name': os.path.basename(path),
                     'path': path,
-                    'data': filtered_amp,
-                    'pca': pca_result
+                    'raw': filtered_amp,
+                    'data': hp_amp,
+                    'pca': pca_result,
+                    'stft': stft_spec,
+                    'stft_wave': stft_wave,
                 })
                 self.file_listbox.insert(tk.END, os.path.basename(path))
                 
@@ -248,13 +304,28 @@ class CSILabeler:
                                           props=dict(facecolor='red', edgecolor='black', alpha=0.4, fill=True))
         
         mode = self.view_mode.get()
+        n_packets = len(file_data['pca'])
         if mode == "Raw":
-            # Plot first 10 subcarriers to avoid lag
+            self.ax.plot(file_data['raw'][:, :10], alpha=0.5, lw=0.5)
+            self.ax.set_title(f"原始振幅 (中值滤波, 前10子载波) - {file_data['name']}")
+            self.ax.set_ylabel("振幅")
+        elif mode == "Highpass":
             self.ax.plot(file_data['data'][:, :10], alpha=0.5, lw=0.5)
-            self.ax.set_title(f"Raw Amplitude (Subset) - {file_data['name']}")
-        else:
+            self.ax.set_title(f"高通滤波波形 (前10子载波) - {file_data['name']}")
+            self.ax.set_ylabel("振幅")
+        elif mode == "PCA":
             self.ax.plot(file_data['pca'], color='blue', lw=1)
-            self.ax.set_title(f"PCA Main Component - {file_data['name']}")
+            self.ax.set_title(f"PCA 主成分 (高通后) - {file_data['name']}")
+            self.ax.set_ylabel("投影值")
+        else:
+            stft_wave = file_data.get('stft_wave')
+            if stft_wave is not None:
+                self.ax.plot(stft_wave, color='purple', lw=1)
+                self.ax.set_title(f"STFT 能量波形 (前{STFT_FREQ_BINS}频段均值) - {file_data['name']}")
+                self.ax.set_ylabel("STFT 幅度")
+            else:
+                self.ax.text(0.5, 0.5, "数据过短，无法计算 STFT",
+                             ha='center', va='center', transform=self.ax.transAxes)
         
         # Draw existing segments for THIS file
         for seg in self.labeled_segments:
@@ -286,7 +357,8 @@ class CSILabeler:
         
         target_len = 250 # Default from original script
         if len(unique_lengths) > 1:
-            msg = f"检测到不同长度的片段 ({unique_lengths})。是否统一强制切分为 {target_len} (从起点开始取)？\n取消则尝试保存原始形状（如果不同会报错）。"
+            msg = (f"检测到不同长度的片段 ({unique_lengths})。是否统一强制切分为 {target_len} 包再算 STFT？\n"
+                   f"取消则尝试保存原始 STFT 形状（若不一致会报错）。")
             res = messagebox.askyesnocancel("长度不一致", msg)
             if res is True:
                 force_fixed = True
@@ -297,11 +369,11 @@ class CSILabeler:
         else:
             force_fixed = False
 
+        skipped = 0
         for seg in self.labeled_segments:
             data = self.files[seg['file_idx']]['data']
             s, e = seg['start'], seg['end']
             
-            # Boundary check
             s = max(0, s)
             e = min(len(data), e)
             
@@ -311,25 +383,35 @@ class CSILabeler:
                 if len(chunk) >= target_len:
                     chunk = chunk[:target_len]
                 else:
-                    # Padding
                     pad_width = ((0, target_len - len(chunk)), (0, 0))
                     chunk = np.pad(chunk, pad_width, mode='constant')
             
-            X.append(chunk)
+            stft_feat = extract_stft_features(chunk)
+            if stft_feat is None:
+                skipped += 1
+                continue
+            
+            X.append(stft_feat)
             y.append(seg['label_id'])
+        
+        if not X:
+            messagebox.showwarning("警告", "没有可导出的 STFT 特征（片段可能过短）！")
+            return
         
         try:
             X = np.array(X)
             y = np.array(y)
             
-            save_path_X = filedialog.asksaveasfilename(defaultextension=".npy", initialfile="X_dataset.npy", title="保存特征数据")
+            save_path_X = filedialog.asksaveasfilename(defaultextension=".npy", initialfile="X_dataset.npy", title="保存 STFT 特征数据")
             if not save_path_X: return
             save_path_y = save_path_X.replace("X_dataset", "y_dataset")
             
             np.save(save_path_X, X)
             np.save(save_path_y, y)
             
-            messagebox.showinfo("成功", f"全量数据集已导出！\n文件数: {len(self.files)}\n样本数: {len(X)}\n形状: {X.shape}")
+            skip_msg = f"\n跳过过短片段: {skipped}" if skipped else ""
+            messagebox.showinfo("成功",
+                f"STFT 数据集已导出！\n文件数: {len(self.files)}\n样本数: {len(X)}\n形状: {X.shape} (频段×时间){skip_msg}")
         except Exception as e:
             messagebox.showerror("保存失败", f"数据形状可能不一致，无法转换为 Numpy 数组。\n错误: {e}")
 
