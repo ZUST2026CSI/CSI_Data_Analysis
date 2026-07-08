@@ -1,9 +1,24 @@
 {
-    "python-envs.pythonProjects": [
-        {
-            "path": "",
-            "envManager": "ms-python.python:conda",
-            "packageManager": "ms-python.python:conda"
-        }
-    ]
+  "python-envs.defaultEnvManager": "ms-python.python:conda",
+  "python-envs.defaultPackageManager": "ms-python.python:conda",
+  "python-envs.pythonProjects": [
+    {
+      "path": ".",
+      "envManager": "ms-python.python:conda",
+      "packageManager": "ms-python.python:conda"
+    }
+  ],
+  "python.defaultInterpreterPath": "F:\\Anaconda\\python.exe",
+  "python.terminal.activateEnvironment": true,
+  "python.terminal.executeInFileDir": true,
+  "code-runner.executorMap": {
+    "python": "python -u"
+  },
+  "code-runner.runInTerminal": true,
+  "code-runner.saveFileBeforeRun": true,
+  "code-runner.fileDirectoryAsCwd": true,
+  "code-runner.clearPreviousOutput": false,
+  "idf.customExtraVars": {},
+  "idf.currentSetup": "F:\\.espressif\\v6.0.1\\esp-idf",
+  "idf.portWin": "COM4"
 }
