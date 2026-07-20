@@ -2,8 +2,7 @@
 
 本目录包含 CSI 数据的可视化标注、预处理、数据集划分和分类模型训练代码。当前实现支持两类原始数据：
 
-- Nexmon CSI 采集程序导出的 CSV（`amplitude` 字段为 JSON 数组）
-- Intel 5300 CSI Tool 生成的 `.dat` 文件
+- ESP CSI 采集程序导出的 CSV（`amplitude` 字段为 JSON 数组）
 
 主要代码位于 [`CSI_Data_Analysis`](./CSI_Data_Analysis/) 目录。
 
@@ -87,14 +86,6 @@ python generate_dataset.py
 ```
 
 脚本会先按原始文件进行分层划分，再提取滑动窗口，避免同一个 CSV 的相邻窗口同时进入训练集和测试集。默认窗口长度为 250、步长为 10，输出 `X_train.npy`、`X_val.npy`、`X_test.npy` 及对应标签。
-
-## Intel 5300 `.dat` 标注流程
-
-```powershell
-python 数据标注.py
-```
-
-在界面中加载 `.dat` 文件，拖动选择动作片段，选择标签后导出 `.npy` 数据集。该工具提供 Raw、Highpass、PCA 和 STFT 四种视图，标签为走、坐下、站起、跌倒和其他。
 
 ## 模型训练
 
