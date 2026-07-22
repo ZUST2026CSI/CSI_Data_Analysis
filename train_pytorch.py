@@ -7,7 +7,7 @@ import torch.optim as optim
 from torch.utils.data import TensorDataset, DataLoader
 
 # ================= Configuration =================
-DATA_DIR = r"F:\CSI数据集\data3"
+DATA_DIR = r"F:\CSI_Data_Analysis\DataNpy\CSI1DCNN\20260720"
 BATCH_SIZE = 64
 EPOCHS = 30
 LEARNING_RATE = 1e-3
@@ -15,12 +15,12 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 # ================= 1D CNN Architecture =================
 class CSI1DCNN(nn.Module):
-    def __init__(self, num_classes=3):
+    def __init__(self, num_classes=4):
         super(CSI1DCNN, self).__init__()
-        # 输入形状: (Batch, Channels=6, Time=25)
+        # 输入形状: (Batch, Channels=4, Time=25) — 来自 PCA+STFT 的 4 维特征
         self.features = nn.Sequential(
             # 第一卷积层：提取粗粒度的时空变化特征
-            nn.Conv1d(in_channels=6, out_channels=64, kernel_size=7, stride=2, padding=3),
+            nn.Conv1d(in_channels=4, out_channels=64, kernel_size=7, stride=2, padding=3),
             nn.BatchNorm1d(64),
             nn.ReLU(),
             nn.MaxPool1d(kernel_size=3, stride=2, padding=1),
@@ -45,8 +45,8 @@ class CSI1DCNN(nn.Module):
         )
         
     def forward(self, x):
-        # 传入的 x 形状是 (Batch, Time=25, Subcarriers=6)
-        # Conv1d 期待 shape 是 (Batch, Channels=6, Time=25)
+        # 传入的 x 形状是 (Batch, Time=25, Channels=4)
+        # Conv1d 期待 shape 是 (Batch, Channels=4, Time=25)
         x = x.transpose(1, 2)
         x = self.features(x)
         x = torch.flatten(x, 1) # 展平为 (Batch, 256)
@@ -62,8 +62,8 @@ def main():
     # 1. 加载数据集
     print("正在加载数据集...")
     try:
-        X_train = np.load(os.path.join(DATA_DIR, "X_custom.npy"))
-        y_train = np.load(os.path.join(DATA_DIR, "y_custom.npy"))
+        X_train = np.load(os.path.join(DATA_DIR, "X_train.npy"))
+        y_train = np.load(os.path.join(DATA_DIR, "y_train.npy"))
         X_val = np.load(os.path.join(DATA_DIR, "X_val.npy"))
         y_val = np.load(os.path.join(DATA_DIR, "y_val.npy"))
         X_test = np.load(os.path.join(DATA_DIR, "X_test.npy"))
@@ -84,7 +84,7 @@ def main():
     test_loader = DataLoader(test_dataset, batch_size=BATCH_SIZE, shuffle=False)
     
     # 3. 初始化模型、损失函数与优化器
-    model = CSI1DCNN(num_classes=3).to(DEVICE)
+    model = CSI1DCNN(num_classes=4).to(DEVICE)
     criterion = nn.CrossEntropyLoss()
     optimizer = optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=1e-4)
     

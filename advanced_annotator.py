@@ -63,6 +63,7 @@ class AdvancedAnnotatorApp:
         
         # Dataset accumulation
         self.X_collected = []
+        self.X_raw_collected = []
         self.y_collected = []
         
         # UI Variables
@@ -245,6 +246,7 @@ class AdvancedAnnotatorApp:
             name_lower = filepath.lower()
             if 'fall' in name_lower: self.label_var.set(2)
             elif 'lie' in name_lower: self.label_var.set(1)
+            elif 'walk' in name_lower: self.label_var.set(3)
             else: self.label_var.set(0)
             
             self.manual_start_var.set(-1) 
@@ -363,6 +365,7 @@ class AdvancedAnnotatorApp:
             
             if feat is not None:
                 self.X_collected.append(feat)
+                self.X_raw_collected.append(hp_window)
                 self.y_collected.append(label)
                 count += 1
             else:
@@ -381,17 +384,36 @@ class AdvancedAnnotatorApp:
             messagebox.showwarning("警告", "没有收集到任何样本！")
             return
             
-        save_path_X = filedialog.asksaveasfilename(defaultextension=".npy", initialfile="X_custom.npy", title="保存 X 数据集")
+        save_path_X = filedialog.asksaveasfilename(defaultextension=".npy", initialfile="X_train.npy", title="保存 X 数据集")
         if not save_path_X: return
-        save_path_y = save_path_X.replace("X_", "y_")
+        
+        dir_name, base_name = os.path.split(save_path_X)
+        if base_name.startswith("X_"):
+            y_base = "y_" + base_name[2:]
+            raw_base = "X_raw_" + base_name[2:]
+        else:
+            y_base = "y_" + base_name
+            raw_base = "X_raw_" + base_name
+            
+        save_path_y = os.path.join(dir_name, y_base)
+        save_path_raw = os.path.join(dir_name, raw_base)
         
         X_arr = np.array(self.X_collected, dtype=np.float32)
+        X_raw_arr = np.array(self.X_raw_collected, dtype=np.float32)
         y_arr = np.array(self.y_collected, dtype=np.int64)
         
         np.save(save_path_X, X_arr)
         np.save(save_path_y, y_arr)
+        np.save(save_path_raw, X_raw_arr)
         
-        messagebox.showinfo("成功", f"数据集导出成功！\n保存至:\n{save_path_X}\n{save_path_y}\n总样本数: {len(X_arr)}")
+        messagebox.showinfo(
+            "成功", 
+            f"数据集导出成功！\n\n"
+            f"1. 导出的特征数据集 (Shape: {X_arr.shape}):\n   {save_path_X}\n\n"
+            f"2. 导出的 192 子载波原始切片数据集 (Shape: {X_raw_arr.shape}):\n   {save_path_raw}\n\n"
+            f"3. 标签数据集 (Shape: {y_arr.shape}):\n   {save_path_y}\n\n"
+            f"总样本数: {len(X_arr)}"
+        )
 
 if __name__ == "__main__":
     root = tk.Tk()
