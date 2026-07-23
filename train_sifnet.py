@@ -13,7 +13,7 @@ plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'Arial Unicode M
 plt.rcParams['axes.unicode_minus'] = False
 
 # ================= Configuration =================
-DATA_DIR = r"F:\CSI_Data_Analysis\DataNpy\CSI1DCNN\20260722"
+DATA_DIR = r"F:\CSI_Data_Analysis\DataNpy\SIFNet1D\20260722"
 MODEL_NAME = "SIFNet1D"
 OUTPUT_DIR = os.path.join(r"F:\CSI_Data_Analysis\DataNpy", MODEL_NAME)
 
@@ -22,7 +22,7 @@ EPOCHS = 100
 LEARNING_RATE = 1e-3
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 NUM_CLASSES = 3  # 已移除“躺下”标签，保留 3 类动作：0:静止/日常, 1:跌倒, 2:行走
-IN_CHANNELS = 192
+IN_CHANNELS = 166  # 剔除了 26 个恒为 0 的空子载波
 
 # ================= 1. PyTorch Dataset =================
 class CSIRawDataset(Dataset):
@@ -34,6 +34,13 @@ class CSIRawDataset(Dataset):
     def __init__(self, X, y, augment=False):
         # 转换维度: (N, 150, 192) -> (N, 192, 150)
         self.X = torch.tensor(X, dtype=torch.float32).transpose(1, 2)
+        
+        # 剔除恒为 0 的空子载波 (26个)
+        null_subcarriers = [0, 1, 2, 3, 4, 5, 32, 59, 60, 61, 62, 63, 64, 65, 
+                            123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 191]
+        valid_subcarriers = [i for i in range(192) if i not in null_subcarriers]
+        self.X = self.X[:, valid_subcarriers, :]
+        
         self.y = torch.tensor(y, dtype=torch.long)
         self.augment = augment
 
