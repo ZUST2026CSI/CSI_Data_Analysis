@@ -7,7 +7,7 @@ import torch.optim as optim
 from torch.utils.data import TensorDataset, DataLoader
 
 # ================= Configuration =================
-DATA_DIR = r"F:\CSI_Data_Analysis\DataNpy\CSI1DCNN\20260720"
+DATA_DIR = r"F:\CSI_Data_Analysis\DataNpy\CSI1DCNN\20260722"
 BATCH_SIZE = 64
 EPOCHS = 30
 LEARNING_RATE = 1e-3
